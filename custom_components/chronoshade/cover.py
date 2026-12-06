@@ -606,7 +606,7 @@ class CoverTimeBased(CoverEntity, RestoreEntity):
             name=self._name,
             manufacturer=MANUFACTURER,
             model=MODEL,
-            sw_version=self.config_entry.version,
+            sw_version=str(self.config_entry.version),
             configuration_url=f"homeassistant://config/integrations/integration/{DOMAIN}",
         )
     
