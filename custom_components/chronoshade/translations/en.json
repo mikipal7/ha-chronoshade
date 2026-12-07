@@ -33,7 +33,7 @@
       },
       "switches_advanced": {
         "title": "ChronoShade - Advanced Switch Setup",
-        "description": "Full control with custom time maps in JSON format.\nExample: {\"0\": 0, \"5\": 50, \"10\": 100} means:\n- At 0 seconds: position 0%\n- At 5 seconds: position 50%\n- At 10 seconds: position 100%",
+        "description": "Full control with custom time maps in JSON format.\nExample: {example} means:\n- At 0 seconds: position 0%\n- At 5 seconds: position 50%\n- At 10 seconds: position 100%",
         "data": {
           "name": "Cover Name",
           "open_switch_entity_id": "Open Switch/Script/Automation/Button",
@@ -80,7 +80,7 @@
       },
       "existing_cover_advanced": {
         "title": "ChronoShade - Advanced Existing Cover Setup",
-        "description": "Full control with custom time maps in JSON format.\nExample: {\"0\": 0, \"5\": 50, \"10\": 100} means:\n- At 0 seconds: position 0%\n- At 5 seconds: position 50%\n- At 10 seconds: position 100%",
+        "description": "Full control with custom time maps in JSON format.\nExample: {example} means:\n- At 0 seconds: position 0%\n- At 5 seconds: position 50%\n- At 10 seconds: position 100%",
         "data": {
           "name": "Cover Name",
           "cover_entity_id": "Existing Cover Entity",
@@ -102,7 +102,7 @@
       },
       "reconfigure_switches": {
         "title": "Reconfigure ChronoShade - Switches",
-        "description": "Update the configuration for your switch-based cover.\n\nTime maps define position at specific time intervals in JSON format.\nExample: {\"0\": 0, \"5\": 50, \"10\": 100}",
+        "description": "Update the configuration for your switch-based cover.\n\nTime maps define position at specific time intervals in JSON format.\nExample: {example}",
         "data": {
           "name": "Cover Name",
           "open_switch_entity_id": "Open Switch/Script/Automation/Button",
@@ -118,7 +118,7 @@
       },
       "reconfigure_existing_cover": {
         "title": "Reconfigure ChronoShade - Existing Cover",
-        "description": "Update the configuration for your existing cover entity.\n\nTime maps define position at specific time intervals in JSON format.\nExample: {\"0\": 0, \"5\": 50, \"10\": 100}",
+        "description": "Update the configuration for your existing cover entity.\n\nTime maps define position at specific time intervals in JSON format.\nExample: {example}",
         "data": {
           "name": "Cover Name",
           "cover_entity_id": "Existing Cover Entity",

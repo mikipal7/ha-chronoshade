@@ -33,7 +33,7 @@
       },
       "switches_advanced": {
         "title": "ChronoShade - Configurazione Switch Avanzata",
-        "description": "Controllo completo con mappe temporali personalizzate in formato JSON.\nEsempio: {\"0\": 0, \"5\": 50, \"10\": 100} significa:\n- A 0 secondi: posizione 0%\n- A 5 secondi: posizione 50%\n- A 10 secondi: posizione 100%",
+        "description": "Controllo completo con mappe temporali personalizzate in formato JSON.\nEsempio: {example} significa:\n- A 0 secondi: posizione 0%\n- A 5 secondi: posizione 50%\n- A 10 secondi: posizione 100%",
         "data": {
           "name": "Nome Copertura",
           "open_switch_entity_id": "Switch/Script/Automazione/Pulsante Apertura",
@@ -80,7 +80,7 @@
       },
       "existing_cover_advanced": {
         "title": "ChronoShade - Configurazione Copertura Esistente Avanzata",
-        "description": "Controllo completo con mappe temporali personalizzate in formato JSON.\nEsempio: {\"0\": 0, \"5\": 50, \"10\": 100} significa:\n- A 0 secondi: posizione 0%\n- A 5 secondi: posizione 50%\n- A 10 secondi: posizione 100%",
+        "description": "Controllo completo con mappe temporali personalizzate in formato JSON.\nEsempio: {example} significa:\n- A 0 secondi: posizione 0%\n- A 5 secondi: posizione 50%\n- A 10 secondi: posizione 100%",
         "data": {
           "name": "Nome Copertura",
           "cover_entity_id": "Entità Copertura Esistente",
@@ -102,7 +102,7 @@
       },
       "reconfigure_switches": {
         "title": "Riconfigura ChronoShade - Switch",
-        "description": "Aggiorna la configurazione per la tua copertura basata su switch.\n\nLe mappe temporali definiscono la posizione a intervalli di tempo specifici in formato JSON.\nEsempio: {\"0\": 0, \"5\": 50, \"10\": 100}",
+        "description": "Aggiorna la configurazione per la tua copertura basata su switch.\n\nLe mappe temporali definiscono la posizione a intervalli di tempo specifici in formato JSON.\nEsempio: {example}",
         "data": {
           "name": "Nome Copertura",
           "open_switch_entity_id": "Switch/Script/Automazione/Pulsante Apertura",
@@ -118,7 +118,7 @@
       },
       "reconfigure_existing_cover": {
         "title": "Riconfigura ChronoShade - Copertura Esistente",
-        "description": "Aggiorna la configurazione per la tua entità copertura esistente.\n\nLe mappe temporali definiscono la posizione a intervalli di tempo specifici in formato JSON.\nEsempio: {\"0\": 0, \"5\": 50, \"10\": 100}",
+        "description": "Aggiorna la configurazione per la tua entità copertura esistente.\n\nLe mappe temporali definiscono la posizione a intervalli di tempo specifici in formato JSON.\nEsempio: {example}",
         "data": {
           "name": "Nome Copertura",
           "cover_entity_id": "Entità Copertura Esistente",

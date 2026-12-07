@@ -538,6 +538,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     **_build_tilt_and_class_fields(),
                 }
             ),
+            description_placeholders={"example": '{"0": 0, "5": 50, "10": 100}'},
             errors=errors,
         )
 
@@ -713,6 +714,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     **_build_tilt_and_class_fields(),
                 }
             ),
+            description_placeholders={"example": '{"0": 0, "5": 50, "10": 100}'},
             errors=errors,
         )
 
@@ -822,6 +824,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     **_build_tilt_and_class_fields(current_data),
                 }
             ),
+            description_placeholders={"example": '{"0": 0, "5": 50, "10": 100}'},
             errors=errors,
         )
 
@@ -879,6 +882,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     **_build_tilt_and_class_fields(current_data),
                 }
             ),
+            description_placeholders={"example": '{"0": 0, "5": 50, "10": 100}'},
             errors=errors,
         )
 
