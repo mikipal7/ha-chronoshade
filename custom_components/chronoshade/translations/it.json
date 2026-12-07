@@ -2,80 +2,84 @@
   "config": {
     "step": {
       "user": {
-        "title": "Cover Time Based - Metodo di Controllo",
+        "title": "ChronoShade - Metodo di Controllo",
         "description": "Scegli come vuoi controllare la tua copertura.",
         "data": {
           "control_method": "Metodo di Controllo"
         }
       },
       "switches": {
-        "title": "Cover Time Based - Modalità Configurazione Switch",
+        "title": "ChronoShade - Modalità Configurazione Switch",
         "description": "Scegli come vuoi configurare la tua copertura basata su switch.",
         "data": {
           "config_mode": "Modalità di Configurazione"
         }
       },
       "switches_standard": {
-        "title": "Cover Time Based - Configurazione Switch Standard",
-        "description": "Configurazione semplice con impostazioni di temporizzazione di base.\nSpecifica semplicemente quanto tempo ci vuole per aprire e chiudere completamente la tua copertura.",
+        "title": "ChronoShade - Configurazione Switch Standard",
+        "description": "Configurazione semplice con impostazioni di temporizzazione di base.\nSpecifica quanto tempo ci vuole per aprire e chiudere completamente la tua copertura.",
         "data": {
           "name": "Nome Copertura",
-          "open_switch_entity_id": "Switch/Script/Automazione Apertura",
-          "close_switch_entity_id": "Switch/Script/Automazione Chiusura",
-          "stop_switch_entity_id": "Switch/Script/Automazione Stop (Opzionale)",
+          "open_switch_entity_id": "Switch/Script/Automazione/Pulsante Apertura",
+          "close_switch_entity_id": "Switch/Script/Automazione/Pulsante Chiusura",
+          "stop_switch_entity_id": "Switch/Script/Automazione/Pulsante Stop (Opzionale)",
           "is_button": "Le entità sono pulsanti momentanei (si spengono automaticamente)",
           "opening_time": "Tempo per aprire completamente (secondi)",
           "closing_time": "Tempo per chiudere completamente (secondi)",
           "tilting_time_down": "Tempo Inclinazione Giù (secondi, opzionale)",
-          "tilting_time_up": "Tempo Inclinazione Su (secondi, opzionale)"
+          "tilting_time_up": "Tempo Inclinazione Su (secondi, opzionale)",
+          "device_class": "Classe Dispositivo (Opzionale)"
         }
       },
       "switches_advanced": {
-        "title": "Cover Time Based - Configurazione Switch Avanzata",
+        "title": "ChronoShade - Configurazione Switch Avanzata",
         "description": "Controllo completo con mappe temporali personalizzate in formato JSON.\nEsempio: {\"0\": 0, \"5\": 50, \"10\": 100} significa:\n- A 0 secondi: posizione 0%\n- A 5 secondi: posizione 50%\n- A 10 secondi: posizione 100%",
         "data": {
           "name": "Nome Copertura",
-          "open_switch_entity_id": "Switch/Script/Automazione Apertura",
-          "close_switch_entity_id": "Switch/Script/Automazione Chiusura",
-          "stop_switch_entity_id": "Switch/Script/Automazione Stop (Opzionale)",
+          "open_switch_entity_id": "Switch/Script/Automazione/Pulsante Apertura",
+          "close_switch_entity_id": "Switch/Script/Automazione/Pulsante Chiusura",
+          "stop_switch_entity_id": "Switch/Script/Automazione/Pulsante Stop (Opzionale)",
           "is_button": "Le entità sono pulsanti momentanei (si spengono automaticamente)",
           "opening_time_map": "Mappa Temporale Apertura (JSON)",
           "closing_time_map": "Mappa Temporale Chiusura (JSON)",
           "tilting_time_down": "Tempo Inclinazione Giù (secondi, opzionale)",
-          "tilting_time_up": "Tempo Inclinazione Su (secondi, opzionale)"
+          "tilting_time_up": "Tempo Inclinazione Su (secondi, opzionale)",
+          "device_class": "Classe Dispositivo (Opzionale)"
         }
       },
       "switches_automatic": {
-        "title": "Cover Time Based - Configurazione Switch Automatica",
-        "description": "Configurazione rapida con rilevamento automatico e impostazioni predefinite.\nPerfetto per iniziare rapidamente - puoi personalizzare in seguito.",
+        "title": "ChronoShade - Configurazione Switch Automatica",
+        "description": "Configurazione rapida con rilevamento automatico e impostazioni predefinite (10s).\nPuoi personalizzare i tempi in seguito tramite Riconfigura.",
         "data": {
           "name": "Nome Copertura",
-          "open_switch_entity_id": "Switch/Script/Automazione Apertura",
-          "close_switch_entity_id": "Switch/Script/Automazione Chiusura",
-          "stop_switch_entity_id": "Switch/Script/Automazione Stop (Opzionale)"
+          "open_switch_entity_id": "Switch/Script/Automazione/Pulsante Apertura",
+          "close_switch_entity_id": "Switch/Script/Automazione/Pulsante Chiusura",
+          "stop_switch_entity_id": "Switch/Script/Automazione/Pulsante Stop (Opzionale)",
+          "device_class": "Classe Dispositivo (Opzionale)"
         }
       },
       "existing_cover": {
-        "title": "Cover Time Based - Modalità Configurazione Copertura Esistente",
+        "title": "ChronoShade - Modalità Configurazione Copertura Esistente",
         "description": "Scegli come vuoi configurare la tua entità copertura esistente.",
         "data": {
           "config_mode": "Modalità di Configurazione"
         }
       },
       "existing_cover_standard": {
-        "title": "Cover Time Based - Configurazione Copertura Esistente Standard",
-        "description": "Configurazione semplice con impostazioni di temporizzazione di base.\nSpecifica semplicemente quanto tempo ci vuole per aprire e chiudere completamente la tua copertura.",
+        "title": "ChronoShade - Configurazione Copertura Esistente Standard",
+        "description": "Configurazione semplice con impostazioni di temporizzazione di base.\nSpecifica quanto tempo ci vuole per aprire e chiudere completamente la tua copertura.",
         "data": {
           "name": "Nome Copertura",
           "cover_entity_id": "Entità Copertura Esistente",
           "opening_time": "Tempo per aprire completamente (secondi)",
           "closing_time": "Tempo per chiudere completamente (secondi)",
           "tilting_time_down": "Tempo Inclinazione Giù (secondi, opzionale)",
-          "tilting_time_up": "Tempo Inclinazione Su (secondi, opzionale)"
+          "tilting_time_up": "Tempo Inclinazione Su (secondi, opzionale)",
+          "device_class": "Classe Dispositivo (Opzionale)"
         }
       },
       "existing_cover_advanced": {
-        "title": "Cover Time Based - Configurazione Copertura Esistente Avanzata",
+        "title": "ChronoShade - Configurazione Copertura Esistente Avanzata",
         "description": "Controllo completo con mappe temporali personalizzate in formato JSON.\nEsempio: {\"0\": 0, \"5\": 50, \"10\": 100} significa:\n- A 0 secondi: posizione 0%\n- A 5 secondi: posizione 50%\n- A 10 secondi: posizione 100%",
         "data": {
           "name": "Nome Copertura",
@@ -83,49 +87,54 @@
           "opening_time_map": "Mappa Temporale Apertura (JSON)",
           "closing_time_map": "Mappa Temporale Chiusura (JSON)",
           "tilting_time_down": "Tempo Inclinazione Giù (secondi, opzionale)",
-          "tilting_time_up": "Tempo Inclinazione Su (secondi, opzionale)"
+          "tilting_time_up": "Tempo Inclinazione Su (secondi, opzionale)",
+          "device_class": "Classe Dispositivo (Opzionale)"
         }
       },
       "existing_cover_automatic": {
-        "title": "Cover Time Based - Configurazione Copertura Esistente Automatica",
-        "description": "Configurazione rapida con rilevamento automatico e impostazioni predefinite.\nPerfetto per iniziare rapidamente - puoi personalizzare in seguito.",
+        "title": "ChronoShade - Configurazione Copertura Esistente Automatica",
+        "description": "Configurazione rapida con impostazioni predefinite (10s).\nPuoi personalizzare i tempi in seguito tramite Riconfigura.",
         "data": {
           "name": "Nome Copertura",
-          "cover_entity_id": "Entità Copertura Esistente"
+          "cover_entity_id": "Entità Copertura Esistente",
+          "device_class": "Classe Dispositivo (Opzionale)"
         }
       },
       "reconfigure_switches": {
-        "title": "Riconfigura Cover Time Based - Switch",
-        "description": "Aggiorna la configurazione per la tua copertura basata su switch.\n\nLe mappe temporali definiscono la posizione a intervalli di tempo specifici in formato JSON.\nEsempio: {\"0\": 0, \"5\": 50, \"10\": 100} significa:\n- A 0 secondi: posizione 0%\n- A 5 secondi: posizione 50%\n- A 10 secondi: posizione 100%",
+        "title": "Riconfigura ChronoShade - Switch",
+        "description": "Aggiorna la configurazione per la tua copertura basata su switch.\n\nLe mappe temporali definiscono la posizione a intervalli di tempo specifici in formato JSON.\nEsempio: {\"0\": 0, \"5\": 50, \"10\": 100}",
         "data": {
           "name": "Nome Copertura",
-          "open_switch_entity_id": "Switch/Script/Automazione Apertura",
-          "close_switch_entity_id": "Switch/Script/Automazione Chiusura",
-          "stop_switch_entity_id": "Switch/Script/Automazione Stop (Opzionale)",
+          "open_switch_entity_id": "Switch/Script/Automazione/Pulsante Apertura",
+          "close_switch_entity_id": "Switch/Script/Automazione/Pulsante Chiusura",
+          "stop_switch_entity_id": "Switch/Script/Automazione/Pulsante Stop (Opzionale)",
           "is_button": "Le entità sono pulsanti momentanei (si spengono automaticamente)",
           "opening_time_map": "Mappa Temporale Apertura (JSON)",
           "closing_time_map": "Mappa Temporale Chiusura (JSON)",
           "tilting_time_down": "Tempo Inclinazione Giù (secondi, opzionale)",
-          "tilting_time_up": "Tempo Inclinazione Su (secondi, opzionale)"
+          "tilting_time_up": "Tempo Inclinazione Su (secondi, opzionale)",
+          "device_class": "Classe Dispositivo (Opzionale)"
         }
       },
       "reconfigure_existing_cover": {
-        "title": "Riconfigura Cover Time Based - Copertura Esistente",
-        "description": "Aggiorna la configurazione per la tua entità copertura esistente.\n\nLe mappe temporali definiscono la posizione a intervalli di tempo specifici in formato JSON.\nEsempio: {\"0\": 0, \"5\": 50, \"10\": 100} significa:\n- A 0 secondi: posizione 0%\n- A 5 secondi: posizione 50%\n- A 10 secondi: posizione 100%",
+        "title": "Riconfigura ChronoShade - Copertura Esistente",
+        "description": "Aggiorna la configurazione per la tua entità copertura esistente.\n\nLe mappe temporali definiscono la posizione a intervalli di tempo specifici in formato JSON.\nEsempio: {\"0\": 0, \"5\": 50, \"10\": 100}",
         "data": {
           "name": "Nome Copertura",
           "cover_entity_id": "Entità Copertura Esistente",
           "opening_time_map": "Mappa Temporale Apertura (JSON)",
           "closing_time_map": "Mappa Temporale Chiusura (JSON)",
           "tilting_time_down": "Tempo Inclinazione Giù (secondi, opzionale)",
-          "tilting_time_up": "Tempo Inclinazione Su (secondi, opzionale)"
+          "tilting_time_up": "Tempo Inclinazione Su (secondi, opzionale)",
+          "device_class": "Classe Dispositivo (Opzionale)"
         }
       }
     },
     "error": {
       "unknown": "Si è verificato un errore imprevisto",
-      "entry_not_found": "Voce di configurazione non trovata",
-      "unexpected_error": "Errore imprevisto: {error}"
+      "entity_not_found": "L'entità selezionata non è stata trovata in Home Assistant",
+      "invalid_time_map": "Formato JSON o progressione della mappa temporale non valida (deve iniziare al tempo 0 e coprire 0-100%)",
+      "invalid_tilt_time": "Il tempo di inclinazione deve essere compreso tra 0 e 300 secondi"
     },
     "abort": {
       "already_configured": "Una copertura con questo nome è già configurata",
@@ -135,13 +144,16 @@
   "options": {
     "step": {
       "init": {
-        "title": "Cover Time Based - Opzioni Avanzate",
-        "description": "Configura le opzioni avanzate di inclinazione per la tua copertura.",
+        "title": "ChronoShade - Opzioni Inclinazione",
+        "description": "Configura le opzioni di inclinazione per la tua copertura. Imposta a 0 o lascia vuoto per disabilitare.",
         "data": {
-          "tilting_time_down": "Tempo Inclinazione Giù (secondi, lascia vuoto per disabilitare)",
-          "tilting_time_up": "Tempo Inclinazione Su (secondi, lascia vuoto per disabilitare)"
+          "tilting_time_down": "Tempo Inclinazione Giù (secondi)",
+          "tilting_time_up": "Tempo Inclinazione Su (secondi)"
         }
       }
+    },
+    "error": {
+      "invalid_tilt_time": "Il tempo di inclinazione deve essere compreso tra 0 e 300 secondi"
     }
   },
   "services": {
@@ -149,10 +161,6 @@
       "name": "Imposta Posizione Nota",
       "description": "Imposta manualmente la posizione attuale della copertura senza muoverla. Utile per la calibrazione.",
       "fields": {
-        "entity_id": {
-          "name": "ID Entità",
-          "description": "L'entità copertura per cui impostare la posizione."
-        },
         "position": {
           "name": "Posizione",
           "description": "La posizione attuale della copertura (0-100%)."
@@ -163,10 +171,6 @@
       "name": "Imposta Posizione Inclinazione Nota",
       "description": "Imposta manualmente la posizione di inclinazione attuale della copertura senza muoverla. Utile per la calibrazione.",
       "fields": {
-        "entity_id": {
-          "name": "ID Entità",
-          "description": "L'entità copertura per cui impostare la posizione di inclinazione."
-        },
         "position": {
           "name": "Posizione Inclinazione",
           "description": "La posizione di inclinazione attuale della copertura (0-100%)."

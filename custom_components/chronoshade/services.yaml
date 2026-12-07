@@ -1,12 +1,29 @@
 set_known_position:
+  target:
+    entity:
+      integration: chronoshade
+      domain: cover
   fields:
-    entity_id:
-      example: cover.blinds
     position:
+      required: true
       example: 50
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+
 set_known_tilt_position:
+  target:
+    entity:
+      integration: chronoshade
+      domain: cover
   fields:
-    entity_id:
-      example: cover.blinds
     position:
+      required: true
       example: 50
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"

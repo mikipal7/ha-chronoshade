@@ -1,346 +1,333 @@
-"""ChronoShade - Precision time-based cover control with position-time maps"""
+"""ChronoShade - Precision time-based cover control with position-time maps."""
+from __future__ import annotations
 
+from datetime import timedelta
 import logging
 import re
-from asyncio import sleep
-from datetime import timedelta
-from typing import Dict, Optional, Tuple
+from typing import Any
 
-import homeassistant.helpers.config_validation as cv
 import voluptuous as vol
-from homeassistant.util import dt as dt_util
+
 from homeassistant.components.cover import (
     ATTR_CURRENT_POSITION,
     ATTR_CURRENT_TILT_POSITION,
     ATTR_POSITION,
-    ATTR_TILT_POSITION,
-    PLATFORM_SCHEMA,
+    CoverDeviceClass,
     CoverEntity,
     CoverEntityFeature,
-    CoverDeviceClass,
 )
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     CONF_NAME,
-    ATTR_ENTITY_ID,
     SERVICE_CLOSE_COVER,
     SERVICE_OPEN_COVER,
     SERVICE_STOP_COVER,
 )
-from homeassistant.core import callback, HomeAssistant
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.helpers import entity_platform
-from homeassistant.helpers.event import (
-    async_track_time_interval,
-)
-from homeassistant.helpers.restore_state import RestoreEntity
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
+from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.util import dt as dt_util
 
 from .const import (
-    DOMAIN,
-    CONF_OPENING_TIME_MAP,
+    CONF_CLOSE_SWITCH_ENTITY_ID,
     CONF_CLOSING_TIME_MAP,
+    CONF_CONTROL_METHOD,
+    CONF_COVER_ENTITY_ID,
+    CONF_DEVICE_CLASS,
+    CONF_IS_BUTTON,
+    CONF_OPEN_SWITCH_ENTITY_ID,
+    CONF_OPENING_TIME_MAP,
+    CONF_STOP_SWITCH_ENTITY_ID,
     CONF_TILTING_TIME_DOWN,
     CONF_TILTING_TIME_UP,
-    CONF_OPEN_SWITCH_ENTITY_ID,
-    CONF_CLOSE_SWITCH_ENTITY_ID,
-    CONF_STOP_SWITCH_ENTITY_ID,
-    CONF_COVER_ENTITY_ID,
-    CONF_IS_BUTTON,
-    CONF_CONTROL_METHOD,
-    CONF_DEVICE_CLASS,
     CONTROL_METHOD_SWITCHES,
-    CONTROL_METHOD_EXISTING_COVER,
-    SERVICE_SET_KNOWN_POSITION,
-    SERVICE_SET_KNOWN_TILT_POSITION,
+    DOMAIN,
     MANUFACTURER,
     MODEL,
+    SERVICE_SET_KNOWN_POSITION,
+    SERVICE_SET_KNOWN_TILT_POSITION,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
-# Legacy platform schema for backward compatibility
-CONF_DEVICES = "devices"
-CONF_COVER_ENTITY_ID = "cover_entity_id"
-
-BASE_DEVICE_SCHEMA = {
-    vol.Required(CONF_NAME): cv.string,
-}
-
-TIME_MAP_SCHEMA = vol.Schema({
-    vol.Coerce(float): vol.All(vol.Coerce(int), vol.Range(min=0, max=100))
-})
-
-SWITCH_COVER_SCHEMA = {
-    **BASE_DEVICE_SCHEMA,
-    vol.Required(CONF_OPEN_SWITCH_ENTITY_ID): cv.entity_id,
-    vol.Required(CONF_CLOSE_SWITCH_ENTITY_ID): cv.entity_id,
-    vol.Optional(CONF_STOP_SWITCH_ENTITY_ID, default=None): vol.Any(cv.entity_id, None),
-    vol.Optional(CONF_IS_BUTTON, default=False): cv.boolean,
-    vol.Required(CONF_OPENING_TIME_MAP): TIME_MAP_SCHEMA,
-    vol.Required(CONF_CLOSING_TIME_MAP): TIME_MAP_SCHEMA,
-    vol.Optional(CONF_TILTING_TIME_DOWN, default=None): vol.Any(cv.positive_float, None),
-    vol.Optional(CONF_TILTING_TIME_UP, default=None): vol.Any(cv.positive_float, None),
-    vol.Optional(CONF_DEVICE_CLASS, default=None): vol.Any(cv.string, None),
-}
-
-ENTITY_COVER_SCHEMA = {
-    **BASE_DEVICE_SCHEMA,
-    vol.Required(CONF_COVER_ENTITY_ID): cv.entity_id,
-    vol.Required(CONF_OPENING_TIME_MAP): TIME_MAP_SCHEMA,
-    vol.Required(CONF_CLOSING_TIME_MAP): TIME_MAP_SCHEMA,
-    vol.Optional(CONF_TILTING_TIME_DOWN, default=None): vol.Any(cv.positive_float, None),
-    vol.Optional(CONF_TILTING_TIME_UP, default=None): vol.Any(cv.positive_float, None),
-    vol.Optional(CONF_DEVICE_CLASS, default=None): vol.Any(cv.string, None),
-}
-
-PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend(
-    {
-        vol.Optional(CONF_DEVICES, default={}): vol.Schema(
-            {cv.string: vol.Schema(vol.Any(SWITCH_COVER_SCHEMA, ENTITY_COVER_SCHEMA))}
-        ),
-    }
-)
+# Preserved for backward compatibility with existing entity/device registries
+_LEGACY_UNIQUE_ID_PREFIX = "cover_time_based"
 
 POSITION_SCHEMA = cv.make_entity_service_schema(
     {
-        vol.Required(ATTR_ENTITY_ID): cv.entity_ids,
-        vol.Required(ATTR_POSITION): cv.positive_int,
+        vol.Required(ATTR_POSITION): vol.All(
+            vol.Coerce(int), vol.Range(min=0, max=100)
+        ),
     }
 )
 TILT_POSITION_SCHEMA = cv.make_entity_service_schema(
     {
-        vol.Required(ATTR_ENTITY_ID): cv.entity_ids,
-        vol.Required(ATTR_TILT_POSITION): cv.positive_int,
+        vol.Required(ATTR_POSITION): vol.All(
+            vol.Coerce(int), vol.Range(min=0, max=100)
+        ),
     }
 )
-
-DOMAIN = "cover_time_based"
 
 
 class PositionCalculator:
     """Calculate cover position based on time maps."""
-    
-    def __init__(self, opening_time_map: Dict[float, int], closing_time_map: Dict[float, int]):
+
+    def __init__(
+        self, opening_time_map: dict[float, int], closing_time_map: dict[float, int]
+    ) -> None:
         """Initialize the position calculator."""
-        self._opening_time_map = self._validate_and_sort_time_map(opening_time_map, "opening")
-        self._closing_time_map = self._validate_and_sort_time_map(closing_time_map, "closing")
-        
+        self._opening_time_map = self._validate_and_sort_time_map(
+            opening_time_map, "opening"
+        )
+        self._closing_time_map = self._validate_and_sort_time_map(
+            closing_time_map, "closing"
+        )
+
         self._current_position = 0  # 0 = closed, 100 = open
         self._is_moving = False
-        self._movement_start_time = None
-        self._movement_direction = None  # "opening" or "closing"
-        self._target_position = None
-        self._start_position = None  # Position when movement started
-        self._movement_duration = None  # How long the movement should take
-    
-    def _validate_and_sort_time_map(self, time_map: Dict[float, int], map_type: str) -> Dict[float, int]:
+        self._movement_start_time: float | None = None
+        self._movement_direction: str | None = None  # "opening" or "closing"
+        self._target_position: int | None = None
+        self._start_position: int | None = None
+        self._movement_duration: float | None = None
+        self._movement_start_map_time: float | None = None
+
+    def _validate_and_sort_time_map(
+        self, time_map: dict[float, int], map_type: str
+    ) -> dict[float, int]:
         """Validate and sort time map."""
-        _LOGGER = logging.getLogger(__name__)
-        
         if not time_map:
             raise vol.Invalid(f"{map_type} time map cannot be empty")
-        
-        # Convert keys to float to ensure consistent type handling
-        converted_map = {}
+
+        converted_map: dict[float, int] = {}
         for time_key, position in time_map.items():
             try:
                 float_time = float(time_key)
                 int_position = int(position)
                 converted_map[float_time] = int_position
-            except (ValueError, TypeError) as e:
-                _LOGGER.error(f"Invalid time or position in {map_type} time map: {time_key}={position}, error: {e}")
-                raise vol.Invalid(f"Invalid time or position in {map_type} time map: {time_key}={position}")
-        
-        # Sort by time
+            except (ValueError, TypeError) as err:
+                _LOGGER.error(
+                    "Invalid time or position in %s time map: %s=%s, error: %s",
+                    map_type,
+                    time_key,
+                    position,
+                    err,
+                )
+                raise vol.Invalid(
+                    f"Invalid time or position in {map_type} time map: {time_key}={position}"
+                ) from err
+
         sorted_map = dict(sorted(converted_map.items()))
         times = list(sorted_map.keys())
         positions = list(sorted_map.values())
-        
-        # Validate time progression - must start at time 0 (with tolerance for floating point precision)
+
         first_time = times[0]
-        if abs(first_time) > 0.001:  # Allow small floating point errors
-            _LOGGER.warning(f"{map_type} time map doesn't start at time 0 (starts at {first_time}). Auto-correcting...")
-            
-            # Auto-correct by shifting all times so the first time becomes 0
-            corrected_map = {}
-            for time_val, pos_val in sorted_map.items():
-                corrected_map[time_val - first_time] = pos_val
-            
-            sorted_map = corrected_map
-            times = list(sorted_map.keys())
+        if abs(first_time) > 0.001:
+            _LOGGER.warning(
+                "%s time map doesn't start at time 0 (starts at %s). Auto-correcting",
+                map_type,
+                first_time,
+            )
+            sorted_map = {
+                time_val - first_time: pos_val
+                for time_val, pos_val in sorted_map.items()
+            }
             positions = list(sorted_map.values())
-            
-            _LOGGER.info(f"Auto-corrected {map_type} time map: {sorted_map}")
-        
-        # Validate position range
+
         for pos in positions:
             if not 0 <= pos <= 100:
-                raise vol.Invalid(f"Position {pos} in {map_type} time map must be between 0 and 100")
-        
-        # Validate start/end positions
+                raise vol.Invalid(
+                    f"Position {pos} in {map_type} time map must be between 0 and 100"
+                )
+
         if map_type == "opening":
             if positions[0] != 0:
-                raise vol.Invalid("Opening time map must start at position 0 (closed)")
+                raise vol.Invalid(
+                    "Opening time map must start at position 0 (closed)"
+                )
             if positions[-1] != 100:
-                raise vol.Invalid("Opening time map must end at position 100 (open)")
-        else:  # closing
+                raise vol.Invalid(
+                    "Opening time map must end at position 100 (open)"
+                )
+            for i in range(1, len(positions)):
+                if positions[i] < positions[i - 1]:
+                    raise vol.Invalid(
+                        "Opening time map positions must be non-decreasing"
+                    )
+        else:
             if positions[0] != 100:
-                raise vol.Invalid("Closing time map must start at position 100 (open)")
+                raise vol.Invalid(
+                    "Closing time map must start at position 100 (open)"
+                )
             if positions[-1] != 0:
-                raise vol.Invalid("Closing time map must end at position 0 (closed)")
-        
-        # Validate monotonic progression
-        if map_type == "opening":
+                raise vol.Invalid(
+                    "Closing time map must end at position 0 (closed)"
+                )
             for i in range(1, len(positions)):
-                if positions[i] < positions[i-1]:
-                    raise vol.Invalid("Opening time map positions must be non-decreasing")
-        else:  # closing
-            for i in range(1, len(positions)):
-                if positions[i] > positions[i-1]:
-                    raise vol.Invalid("Closing time map positions must be non-increasing")
-        
+                if positions[i] > positions[i - 1]:
+                    raise vol.Invalid(
+                        "Closing time map positions must be non-increasing"
+                    )
+
         return sorted_map
-    
-    def _interpolate_position(self, elapsed_time: float, time_map: Dict[float, int]) -> int:
+
+    def _interpolate_position(
+        self, elapsed_time: float, time_map: dict[float, int]
+    ) -> int:
         """Interpolate position based on elapsed time and time map."""
         times = list(time_map.keys())
         positions = list(time_map.values())
-        
-        # If elapsed time is before first time point
+
         if elapsed_time <= times[0]:
             return positions[0]
-        
-        # If elapsed time is after last time point
         if elapsed_time >= times[-1]:
             return positions[-1]
-        
-        # Find the two time points to interpolate between
+
         for i in range(len(times) - 1):
             if times[i] <= elapsed_time <= times[i + 1]:
-                # Linear interpolation
                 time_diff = times[i + 1] - times[i]
+                if time_diff <= 0:
+                    return positions[i + 1]
                 pos_diff = positions[i + 1] - positions[i]
                 time_ratio = (elapsed_time - times[i]) / time_diff
-                interpolated_pos = positions[i] + (pos_diff * time_ratio)
-                return round(interpolated_pos)
-        
+                return round(positions[i] + (pos_diff * time_ratio))
+
         return positions[-1]
-    
-    def _find_time_for_position(self, target_position: int, time_map: Dict[float, int]) -> float:
+
+    def _find_time_for_position(
+        self, target_position: int, time_map: dict[float, int]
+    ) -> float:
         """Find the time needed to reach a target position."""
         times = list(time_map.keys())
         positions = list(time_map.values())
-        
-        # If target is at a defined position
+
         if target_position in positions:
             idx = positions.index(target_position)
             return times[idx]
-        
-        # Find the two positions to interpolate between
+
         for i in range(len(positions) - 1):
             pos1, pos2 = positions[i], positions[i + 1]
             if min(pos1, pos2) <= target_position <= max(pos1, pos2):
-                # Linear interpolation to find time
                 time1, time2 = times[i], times[i + 1]
                 pos_diff = pos2 - pos1
-                if pos_diff == 0:  # Same position
+                if pos_diff == 0:
                     return time1
                 time_diff = time2 - time1
                 pos_ratio = (target_position - pos1) / pos_diff
-                interpolated_time = time1 + (time_diff * pos_ratio)
-                return interpolated_time
-        
-        # Target position not reachable
+                return time1 + (time_diff * pos_ratio)
+
         return times[-1]
-    
-    def _calculate_movement_duration(self, start_pos: int, target_pos: int, direction: str) -> float:
-        """Calculate how long the movement should take based on the time map."""
-        if direction == "opening":
-            time_map = self._opening_time_map
-        else:
-            time_map = self._closing_time_map
-        
-        start_time = self._find_time_for_position(start_pos, time_map)
-        target_time = self._find_time_for_position(target_pos, time_map)
-        
-        return abs(target_time - start_time)
-    
-    def start_opening(self, target_position: int = 100):
+
+    def start_opening(self, target_position: int = 100) -> None:
         """Start opening movement to target position."""
+        self._current_position = self.get_current_position()
         if target_position <= self._current_position:
-            return  # Already at or past target
-        
+            self.stop()
+            return
+
+        start_map_time = self._find_time_for_position(
+            self._current_position, self._opening_time_map
+        )
+        target_map_time = self._find_time_for_position(
+            target_position, self._opening_time_map
+        )
+
         self._is_moving = True
         self._movement_direction = "opening"
         self._movement_start_time = dt_util.utcnow().timestamp()
         self._start_position = self._current_position
         self._target_position = target_position
-        self._movement_duration = self._calculate_movement_duration(
-            self._current_position, target_position, "opening"
+        self._movement_start_map_time = start_map_time
+        self._movement_duration = abs(target_map_time - start_map_time)
+
+        _LOGGER.debug(
+            "Starting opening from %s to %s, duration: %.2fs",
+            self._current_position,
+            target_position,
+            self._movement_duration,
         )
-        
-        _LOGGER.debug(f"Starting opening from {self._current_position} to {target_position}, duration: {self._movement_duration}s")
-    
-    def start_closing(self, target_position: int = 0):
+
+    def start_closing(self, target_position: int = 0) -> None:
         """Start closing movement to target position."""
+        self._current_position = self.get_current_position()
         if target_position >= self._current_position:
-            return  # Already at or past target
-        
+            self.stop()
+            return
+
+        start_map_time = self._find_time_for_position(
+            self._current_position, self._closing_time_map
+        )
+        target_map_time = self._find_time_for_position(
+            target_position, self._closing_time_map
+        )
+
         self._is_moving = True
         self._movement_direction = "closing"
         self._movement_start_time = dt_util.utcnow().timestamp()
         self._start_position = self._current_position
         self._target_position = target_position
-        self._movement_duration = self._calculate_movement_duration(
-            self._current_position, target_position, "closing"
+        self._movement_start_map_time = start_map_time
+        self._movement_duration = abs(target_map_time - start_map_time)
+
+        _LOGGER.debug(
+            "Starting closing from %s to %s, duration: %.2fs",
+            self._current_position,
+            target_position,
+            self._movement_duration,
         )
-        
-        _LOGGER.debug(f"Starting closing from {self._current_position} to {target_position}, duration: {self._movement_duration}s")
-    
+
     def get_current_position(self) -> int:
         """Get current position, updating if moving."""
         if not self._is_moving:
             return self._current_position
-        
-        elapsed_time = dt_util.utcnow().timestamp() - self._movement_start_time
-        
-        # Calculate progress as a ratio (0.0 to 1.0)
-        if self._movement_duration > 0:
-            progress = min(elapsed_time / self._movement_duration, 1.0)
-        else:
-            progress = 1.0
-        
-        # Linear interpolation between start and target position
-        position_diff = self._target_position - self._start_position
-        new_position = self._start_position + (position_diff * progress)
-        
-        self._current_position = round(new_position)
+
+        assert self._movement_start_time is not None
+        assert self._movement_duration is not None
+        assert self._target_position is not None
+        assert self._movement_start_map_time is not None
+
+        elapsed_time = max(
+            0.0, dt_util.utcnow().timestamp() - self._movement_start_time
+        )
+
+        if self._movement_duration <= 0 or elapsed_time >= self._movement_duration:
+            self._current_position = self._target_position
+            return self._current_position
+
+        time_map = (
+            self._opening_time_map
+            if self._movement_direction == "opening"
+            else self._closing_time_map
+        )
+        map_time = self._movement_start_map_time + elapsed_time
+        self._current_position = self._interpolate_position(map_time, time_map)
         return self._current_position
-    
+
     def is_moving(self) -> bool:
         """Check if cover is currently moving."""
         return self._is_moving
-    
+
+    @property
+    def movement_direction(self) -> str | None:
+        """Return current movement direction."""
+        return self._movement_direction
+
     def has_reached_target(self) -> bool:
         """Check if cover has reached its target position."""
         if not self._is_moving:
             return True
-        
-        current_pos = self.get_current_position()
-        
-        # Check if we've reached the target position or time
+
+        assert self._movement_start_time is not None
+        assert self._movement_duration is not None
+
+        self.get_current_position()
         elapsed_time = dt_util.utcnow().timestamp() - self._movement_start_time
-        time_reached = elapsed_time >= self._movement_duration
-        
-        if self._movement_direction == "opening":
-            position_reached = current_pos >= self._target_position
-        else:  # closing
-            position_reached = current_pos <= self._target_position
-        
-        return time_reached or position_reached
-    
-    def stop(self):
+        return elapsed_time >= self._movement_duration
+
+    def stop(self) -> None:
         """Stop movement and update current position."""
         if self._is_moving:
             self._current_position = self.get_current_position()
@@ -350,87 +337,115 @@ class PositionCalculator:
             self._target_position = None
             self._start_position = None
             self._movement_duration = None
-            _LOGGER.debug(f"Stopped at position {self._current_position}")
-    
-    def set_position(self, position: int):
+            self._movement_start_map_time = None
+            _LOGGER.debug("Stopped at position %s", self._current_position)
+
+    def set_position(self, position: int) -> None:
         """Set known position."""
         self.stop()
         self._current_position = max(0, min(100, position))
-        _LOGGER.debug(f"Set known position to {self._current_position}")
-    
+        _LOGGER.debug("Set known position to %s", self._current_position)
+
     def is_closed(self) -> bool:
         """Check if cover is closed."""
         return self.get_current_position() == 0
-    
+
     def is_open(self) -> bool:
         """Check if cover is open."""
         return self.get_current_position() == 100
 
+
 class TiltCalculator:
-    """Simple linear tilt calculator (unchanged from original logic)."""
-    
-    def __init__(self, tilt_time_down: float, tilt_time_up: float):
+    """Linear tilt calculator."""
+
+    def __init__(self, tilt_time_down: float, tilt_time_up: float) -> None:
         """Initialize tilt calculator."""
         self._tilt_time_down = tilt_time_down
         self._tilt_time_up = tilt_time_up
         self._current_position = 0  # 0 = closed, 100 = open
         self._is_moving = False
-        self._movement_start_time = None
-        self._movement_direction = None
-        self._target_position = None
-    
-    def start_opening(self, target_position: int = 100):
+        self._movement_start_time: float | None = None
+        self._movement_direction: str | None = None
+        self._target_position: int | None = None
+        self._start_position: int | None = None
+        self._movement_duration: float | None = None
+
+    def start_opening(self, target_position: int = 100) -> None:
         """Start opening tilt."""
+        self._current_position = self.get_current_position()
         if target_position <= self._current_position:
+            self.stop()
             return
-        
+
         self._is_moving = True
         self._movement_direction = "opening"
         self._movement_start_time = dt_util.utcnow().timestamp()
+        self._start_position = self._current_position
         self._target_position = target_position
-    
-    def start_closing(self, target_position: int = 0):
+        distance_ratio = (target_position - self._current_position) / 100.0
+        self._movement_duration = max(0.0, self._tilt_time_up * distance_ratio)
+
+    def start_closing(self, target_position: int = 0) -> None:
         """Start closing tilt."""
+        self._current_position = self.get_current_position()
         if target_position >= self._current_position:
+            self.stop()
             return
-        
+
         self._is_moving = True
         self._movement_direction = "closing"
         self._movement_start_time = dt_util.utcnow().timestamp()
+        self._start_position = self._current_position
         self._target_position = target_position
-    
+        distance_ratio = (self._current_position - target_position) / 100.0
+        self._movement_duration = max(0.0, self._tilt_time_down * distance_ratio)
+
     def get_current_position(self) -> int:
         """Get current tilt position."""
         if not self._is_moving:
             return self._current_position
-        
-        elapsed_time = dt_util.utcnow().timestamp() - self._movement_start_time
-        
-        if self._movement_direction == "opening":
-            total_time = self._tilt_time_up
-            progress = min(elapsed_time / total_time, 1.0)
-            new_position = self._current_position + (self._target_position - self._current_position) * progress
-        else:  # closing
-            total_time = self._tilt_time_down
-            progress = min(elapsed_time / total_time, 1.0)
-            new_position = self._current_position + (self._target_position - self._current_position) * progress
-        
+
+        assert self._movement_start_time is not None
+        assert self._movement_duration is not None
+        assert self._start_position is not None
+        assert self._target_position is not None
+
+        elapsed_time = max(
+            0.0, dt_util.utcnow().timestamp() - self._movement_start_time
+        )
+        if self._movement_duration <= 0 or elapsed_time >= self._movement_duration:
+            self._current_position = self._target_position
+            return self._current_position
+
+        progress = elapsed_time / self._movement_duration
+        new_position = self._start_position + (
+            (self._target_position - self._start_position) * progress
+        )
         self._current_position = round(new_position)
         return self._current_position
-    
+
     def is_moving(self) -> bool:
         """Check if tilt is moving."""
         return self._is_moving
-    
+
+    @property
+    def movement_direction(self) -> str | None:
+        """Return current tilt movement direction."""
+        return self._movement_direction
+
     def has_reached_target(self) -> bool:
         """Check if tilt has reached target."""
         if not self._is_moving:
             return True
-        
-        current_pos = self.get_current_position()
-        return current_pos == self._target_position
-    
-    def stop(self):
+
+        assert self._movement_start_time is not None
+        assert self._movement_duration is not None
+
+        self.get_current_position()
+        elapsed_time = dt_util.utcnow().timestamp() - self._movement_start_time
+        return elapsed_time >= self._movement_duration
+
+    def stop(self) -> None:
         """Stop tilt movement."""
         if self._is_moving:
             self._current_position = self.get_current_position()
@@ -438,45 +453,13 @@ class TiltCalculator:
             self._movement_start_time = None
             self._movement_direction = None
             self._target_position = None
-    
-    def set_position(self, position: int):
+            self._start_position = None
+            self._movement_duration = None
+
+    def set_position(self, position: int) -> None:
         """Set known tilt position."""
         self.stop()
         self._current_position = max(0, min(100, position))
-
-
-def devices_from_config(domain_config):
-    """Parse configuration and add cover devices."""
-    devices = []
-    for device_id, config in domain_config[CONF_DEVICES].items():
-        name = config.pop(CONF_NAME)
-        
-        opening_time_map = config.pop(CONF_OPENING_TIME_MAP)
-        closing_time_map = config.pop(CONF_CLOSING_TIME_MAP)
-        tilt_time_down = config.pop(CONF_TILTING_TIME_DOWN)
-        tilt_time_up = config.pop(CONF_TILTING_TIME_UP)
-        
-        open_switch_entity_id = config.pop(CONF_OPEN_SWITCH_ENTITY_ID, None)
-        close_switch_entity_id = config.pop(CONF_CLOSE_SWITCH_ENTITY_ID, None)
-        stop_switch_entity_id = config.pop(CONF_STOP_SWITCH_ENTITY_ID, None)
-        is_button = config.pop(CONF_IS_BUTTON, False)
-        cover_entity_id = config.pop(CONF_COVER_ENTITY_ID, None)
-        
-        device = CoverTimeBased(
-            device_id,
-            name,
-            opening_time_map,
-            closing_time_map,
-            tilt_time_down,
-            tilt_time_up,
-            open_switch_entity_id,
-            close_switch_entity_id,
-            stop_switch_entity_id,
-            is_button,
-            cover_entity_id,
-        )
-        devices.append(device)
-    return devices
 
 
 async def async_setup_entry(
@@ -484,81 +467,55 @@ async def async_setup_entry(
     config_entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up Cover Time Based from a config entry."""
-    config = config_entry.data
-    
-    # Create cover entity from config entry
-    cover = CoverTimeBased(
-        config_entry=config_entry,
-        hass=hass,
-    )
-    
+    """Set up ChronoShade from a config entry."""
+    cover = CoverTimeBased(config_entry=config_entry, hass=hass)
     async_add_entities([cover])
-    
-    # Register services
-    platform = entity_platform.current_platform.get()
-    if platform:
-        platform.async_register_entity_service(
-            SERVICE_SET_KNOWN_POSITION, POSITION_SCHEMA, "set_known_position"
-        )
-        platform.async_register_entity_service(
-            SERVICE_SET_KNOWN_TILT_POSITION, TILT_POSITION_SCHEMA, "set_known_tilt_position"
-        )
 
-
-async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
-    """Set up the cover platform (legacy YAML support)."""
-    async_add_entities(devices_from_config(config))
-    
-    platform = entity_platform.current_platform.get()
-    
+    platform = entity_platform.async_get_current_platform()
     platform.async_register_entity_service(
         SERVICE_SET_KNOWN_POSITION, POSITION_SCHEMA, "set_known_position"
     )
     platform.async_register_entity_service(
-        SERVICE_SET_KNOWN_TILT_POSITION, TILT_POSITION_SCHEMA, "set_known_tilt_position"
-    )
-    platform.async_register_entity_service(
-        SERVICE_OPEN_SLACKS, {}, "async_open_slacks"
-    )
-    platform.async_register_entity_service(
-        SERVICE_CLOSE_SLACKS, {}, "async_close_slacks"
+        SERVICE_SET_KNOWN_TILT_POSITION,
+        TILT_POSITION_SCHEMA,
+        "set_known_tilt_position",
     )
 
 
 class CoverTimeBased(CoverEntity, RestoreEntity):
     """Cover entity with time-based position maps."""
-    
-    def __init__(self, config_entry: ConfigEntry, hass: HomeAssistant):
+
+    _attr_should_poll = False
+    _attr_assumed_state = True
+
+    def __init__(self, config_entry: ConfigEntry, hass: HomeAssistant) -> None:
         """Initialize the cover."""
         self.hass = hass
         self.config_entry = config_entry
         config = config_entry.data
-        
-        # Basic configuration
+        options = config_entry.options
+
         self._name = config[CONF_NAME]
-        self._unique_id = re.sub(r'[^a-z0-9_]', '_', self._name.lower())
+        self._unique_id = re.sub(r"[^a-z0-9_]", "_", self._name.lower())
         self._device_id = config_entry.entry_id
-        
-        # Control method
+
         self._control_method = config.get(CONF_CONTROL_METHOD, CONTROL_METHOD_SWITCHES)
-        
-        # Initialize position calculator
+
         self.position_calc = PositionCalculator(
-            config[CONF_OPENING_TIME_MAP], 
-            config[CONF_CLOSING_TIME_MAP]
+            config[CONF_OPENING_TIME_MAP], config[CONF_CLOSING_TIME_MAP]
         )
-        
-        # Initialize tilt calculator if supported
-        self._tilt_time_down = config.get(CONF_TILTING_TIME_DOWN)
-        self._tilt_time_up = config.get(CONF_TILTING_TIME_UP)
+
+        self._tilt_time_down = options.get(
+            CONF_TILTING_TIME_DOWN, config.get(CONF_TILTING_TIME_DOWN)
+        )
+        self._tilt_time_up = options.get(
+            CONF_TILTING_TIME_UP, config.get(CONF_TILTING_TIME_UP)
+        )
         if self._has_tilt_support():
             self.tilt_calc = TiltCalculator(self._tilt_time_down, self._tilt_time_up)
-        
-        # Device class configuration (with backward compatibility)
+
         self._device_class = config.get(CONF_DEVICE_CLASS, "")
-        
-        # Control entities configuration
+
         if self._control_method == CONTROL_METHOD_SWITCHES:
             self._open_switch_entity_id = config.get(CONF_OPEN_SWITCH_ENTITY_ID)
             self._close_switch_entity_id = config.get(CONF_CLOSE_SWITCH_ENTITY_ID)
@@ -571,114 +528,126 @@ class CoverTimeBased(CoverEntity, RestoreEntity):
             self._close_switch_entity_id = None
             self._stop_switch_entity_id = None
             self._is_button = False
-        
-        self._unsubscribe_auto_updater = None
-    
-    async def async_added_to_hass(self):
+
+        self._unsubscribe_auto_updater: CALLBACK_TYPE | None = None
+        self._button_timers: dict[str, CALLBACK_TYPE] = {}
+
+    async def async_added_to_hass(self) -> None:
         """Restore previous state."""
+        await super().async_added_to_hass()
         old_state = await self.async_get_last_state()
         _LOGGER.debug("async_added_to_hass :: oldState %s", old_state)
-        
-        if old_state is not None and old_state.attributes.get(ATTR_CURRENT_POSITION) is not None:
-            position = int(old_state.attributes.get(ATTR_CURRENT_POSITION))
+
+        if (
+            old_state is not None
+            and old_state.attributes.get(ATTR_CURRENT_POSITION) is not None
+        ):
+            position = int(old_state.attributes[ATTR_CURRENT_POSITION])
             self.position_calc.set_position(position)
-            
-            if (self._has_tilt_support() and 
-                old_state.attributes.get(ATTR_CURRENT_TILT_POSITION) is not None):
-                tilt_position = int(old_state.attributes.get(ATTR_CURRENT_TILT_POSITION))
+
+            if (
+                self._has_tilt_support()
+                and old_state.attributes.get(ATTR_CURRENT_TILT_POSITION) is not None
+            ):
+                tilt_position = int(old_state.attributes[ATTR_CURRENT_TILT_POSITION])
                 self.tilt_calc.set_position(tilt_position)
-    
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Clean up timers when entity is removed."""
+        self.stop_auto_updater()
+        for cancel_timer in self._button_timers.values():
+            cancel_timer()
+        self._button_timers.clear()
+        await super().async_will_remove_from_hass()
+
     @property
-    def name(self):
+    def name(self) -> str:
         """Return the name of the cover."""
         return self._name
-    
+
     @property
-    def unique_id(self):
+    def unique_id(self) -> str:
         """Return the unique id."""
-        return f"{DOMAIN}_{self._unique_id}"
-    
+        return f"{_LEGACY_UNIQUE_ID_PREFIX}_{self._unique_id}"
+
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information."""
         return DeviceInfo(
-            identifiers={(DOMAIN, self._device_id)},
+            identifiers={(_LEGACY_UNIQUE_ID_PREFIX, self._device_id)},
             name=self._name,
             manufacturer=MANUFACTURER,
             model=MODEL,
             sw_version=str(self.config_entry.version),
             configuration_url=f"homeassistant://config/integrations/integration/{DOMAIN}",
         )
-    
+
     @property
-    def device_class(self):
+    def device_class(self) -> CoverDeviceClass:
         """Return the device class of the cover."""
         try:
-            # If user explicitly set a device class, use it
-            if self._device_class and self._device_class.strip():
-                # Convert string to CoverDeviceClass if needed
+            if self._device_class and str(self._device_class).strip():
                 if isinstance(self._device_class, str):
                     try:
                         return getattr(CoverDeviceClass, self._device_class.upper())
                     except AttributeError:
-                        _LOGGER.warning("Invalid device class '%s', using auto-detection", self._device_class)
+                        _LOGGER.warning(
+                            "Invalid device class '%s', using auto-detection",
+                            self._device_class,
+                        )
                 else:
                     return self._device_class
-            
-            # Auto-detect based on tilt support
+
             if self._has_tilt_support():
-                # Blinds commonly have tilt functionality
                 return CoverDeviceClass.BLIND
-            else:
-                # Shades are typically position-only covers
-                return CoverDeviceClass.SHADE
-                
-        except Exception as e:
-            _LOGGER.warning("Error determining device class, defaulting to SHADE: %s", e)
             return CoverDeviceClass.SHADE
-    
-    @property
-    def extra_state_attributes(self):
-        """Return the device state attributes."""
-        return {}
-    
+
+        except Exception as err:  # pylint: disable=broad-except
+            _LOGGER.warning(
+                "Error determining device class, defaulting to SHADE: %s", err
+            )
+            return CoverDeviceClass.SHADE
+
     @property
     def current_cover_position(self) -> int | None:
         """Return the current position of the cover."""
         return self.position_calc.get_current_position()
-    
+
     @property
     def current_cover_tilt_position(self) -> int | None:
         """Return the current tilt of the cover."""
         if self._has_tilt_support():
             return self.tilt_calc.get_current_position()
         return None
-    
+
     @property
-    def is_opening(self):
+    def is_opening(self) -> bool:
         """Return if the cover is opening or not."""
-        return (self.position_calc.is_moving() and 
-                self.position_calc._movement_direction == "opening") or \
-               (self._has_tilt_support() and self.tilt_calc.is_moving() and 
-                self.tilt_calc._movement_direction == "opening")
-    
+        return (
+            self.position_calc.is_moving()
+            and self.position_calc.movement_direction == "opening"
+        ) or (
+            self._has_tilt_support()
+            and self.tilt_calc.is_moving()
+            and self.tilt_calc.movement_direction == "opening"
+        )
+
     @property
-    def is_closing(self):
+    def is_closing(self) -> bool:
         """Return if the cover is closing or not."""
-        return (self.position_calc.is_moving() and 
-                self.position_calc._movement_direction == "closing") or \
-               (self._has_tilt_support() and self.tilt_calc.is_moving() and 
-                self.tilt_calc._movement_direction == "closing")
-    
+        return (
+            self.position_calc.is_moving()
+            and self.position_calc.movement_direction == "closing"
+        ) or (
+            self._has_tilt_support()
+            and self.tilt_calc.is_moving()
+            and self.tilt_calc.movement_direction == "closing"
+        )
+
     @property
-    def is_closed(self):
+    def is_closed(self) -> bool:
         """Return if the cover is closed."""
         return self.position_calc.is_closed()
-    
-    @property
-    def assumed_state(self):
-        """Return True because covers can be stopped midway."""
-        return True
     
     @property
     def supported_features(self) -> CoverEntityFeature:
@@ -750,46 +719,42 @@ class CoverTimeBased(CoverEntity, RestoreEntity):
                 self.start_auto_updater()
                 await self._async_handle_command(SERVICE_OPEN_COVER)
     
-    async def async_stop_cover(self, **kwargs):
+    async def async_stop_cover(self, **kwargs: Any) -> None:
         """Stop the cover."""
         _LOGGER.debug("async_stop_cover")
         self._handle_stop()
         await self._async_handle_command(SERVICE_STOP_COVER)
-    
-    async def async_open_slacks(self, **kwargs):
-        """Open the slacks of the cover (not applicable with time maps)."""
-        _LOGGER.debug("async_open_slacks - not implemented for time map based covers")
-    
-    async def async_close_slacks(self, **kwargs):
-        """Close the slacks of the cover (not applicable with time maps)."""
-        _LOGGER.debug("async_close_slacks - not implemented for time map based covers")
-    
-    async def set_position(self, position):
+
+    async def async_stop_cover_tilt(self, **kwargs: Any) -> None:
+        """Stop the cover tilt."""
+        await self.async_stop_cover(**kwargs)
+
+    async def set_position(self, position: int) -> None:
         """Move cover to a designated position."""
         _LOGGER.debug("set_position to %d", position)
         current_position = self.position_calc.get_current_position()
-        
+
         if position > current_position:
-            # Need to open
             self.position_calc.start_opening(position)
             self.start_auto_updater()
             self._update_tilt_before_travel(SERVICE_OPEN_COVER)
             await self._async_handle_command(SERVICE_OPEN_COVER)
         elif position < current_position:
-            # Need to close
             self.position_calc.start_closing(position)
             self.start_auto_updater()
             self._update_tilt_before_travel(SERVICE_CLOSE_COVER)
             await self._async_handle_command(SERVICE_CLOSE_COVER)
-    
-    async def set_tilt_position(self, position):
+        elif self.position_calc.is_moving():
+            await self.async_stop_cover()
+
+    async def set_tilt_position(self, position: int) -> None:
         """Move cover tilt to a designated position."""
         if not self._has_tilt_support():
             return
-        
+
         _LOGGER.debug("set_tilt_position to %d", position)
         current_position = self.tilt_calc.get_current_position()
-        
+
         if position > current_position:
             self.tilt_calc.start_opening(position)
             self.start_auto_updater()
@@ -798,20 +763,22 @@ class CoverTimeBased(CoverEntity, RestoreEntity):
             self.tilt_calc.start_closing(position)
             self.start_auto_updater()
             await self._async_handle_command(SERVICE_CLOSE_COVER)
-    
-    def _handle_stop(self):
+        elif self.tilt_calc.is_moving():
+            await self.async_stop_cover()
+
+    def _handle_stop(self) -> None:
         """Handle stop command."""
         if self.position_calc.is_moving():
             _LOGGER.debug("_handle_stop :: stopping cover movement")
             self.position_calc.stop()
             self.stop_auto_updater()
-        
+
         if self._has_tilt_support() and self.tilt_calc.is_moving():
             _LOGGER.debug("_handle_stop :: stopping tilt movement")
             self.tilt_calc.stop()
             self.stop_auto_updater()
-    
-    def start_auto_updater(self):
+
+    def start_auto_updater(self) -> None:
         """Start the autoupdater to update HASS while cover is moving."""
         _LOGGER.debug("start_auto_updater")
         if self._unsubscribe_auto_updater is None:
@@ -820,44 +787,44 @@ class CoverTimeBased(CoverEntity, RestoreEntity):
             self._unsubscribe_auto_updater = async_track_time_interval(
                 self.hass, self.auto_updater_hook, interval
             )
-    
+
     @callback
-    def auto_updater_hook(self, now):
+    def auto_updater_hook(self, now: Any) -> None:
         """Call for the autoupdater."""
         _LOGGER.debug("auto_updater_hook")
-        self.async_schedule_update_ha_state()
+        self.async_write_ha_state()
         if self.position_reached():
             _LOGGER.debug("auto_updater_hook :: position_reached")
             self.stop_auto_updater()
-        self.hass.async_create_task(self.auto_stop_if_necessary())
-    
-    def stop_auto_updater(self):
+            self.hass.async_create_task(self.auto_stop_if_necessary())
+
+    def stop_auto_updater(self) -> None:
         """Stop the autoupdater."""
         _LOGGER.debug("stop_auto_updater")
         if self._unsubscribe_auto_updater is not None:
             self._unsubscribe_auto_updater()
             self._unsubscribe_auto_updater = None
-    
-    def position_reached(self):
+
+    def position_reached(self) -> bool:
         """Return if cover has reached its final position."""
         return self.position_calc.has_reached_target() and (
             not self._has_tilt_support() or self.tilt_calc.has_reached_target()
         )
-    
-    def _has_tilt_support(self):
+
+    def _has_tilt_support(self) -> bool:
         """Return if cover has tilt support."""
         return self._tilt_time_down is not None and self._tilt_time_up is not None
-    
-    def _update_tilt_before_travel(self, command):
-        """Updating tilt before travel."""
+
+    def _update_tilt_before_travel(self, command: str) -> None:
+        """Update tilt before travel."""
         if self._has_tilt_support():
             _LOGGER.debug("_update_tilt_before_travel :: command %s", command)
             if command == SERVICE_OPEN_COVER:
                 self.tilt_calc.set_position(0)
             elif command == SERVICE_CLOSE_COVER:
                 self.tilt_calc.set_position(100)
-    
-    async def auto_stop_if_necessary(self):
+
+    async def auto_stop_if_necessary(self) -> None:
         """Do auto stop if necessary."""
         if self.position_reached():
             _LOGGER.debug("auto_stop_if_necessary :: calling stop command")
@@ -865,27 +832,52 @@ class CoverTimeBased(CoverEntity, RestoreEntity):
             if self._has_tilt_support():
                 self.tilt_calc.stop()
             await self._async_handle_command(SERVICE_STOP_COVER)
-    
-    async def set_known_position(self, **kwargs):
+
+    async def set_known_position(self, **kwargs: Any) -> None:
         """Set a known position for the cover."""
         position = kwargs[ATTR_POSITION]
         self._handle_stop()
         await self._async_handle_command(SERVICE_STOP_COVER)
         self.position_calc.set_position(position)
-    
-    async def set_known_tilt_position(self, **kwargs):
+        self.async_write_ha_state()
+
+    async def set_known_tilt_position(self, **kwargs: Any) -> None:
         """Set a known tilt position for the cover."""
         if not self._has_tilt_support():
             return
-        position = kwargs[ATTR_TILT_POSITION]
+        position = kwargs[ATTR_POSITION]
+        self._handle_stop()
         await self._async_handle_command(SERVICE_STOP_COVER)
         self.tilt_calc.set_position(position)
-    
-    async def _async_handle_command(self, command, *args):
+        self.async_write_ha_state()
+
+    def _cancel_button_timer(self, entity_id: str | None) -> None:
+        """Cancel any pending momentary button release timer for an entity."""
+        if entity_id and entity_id in self._button_timers:
+            self._button_timers.pop(entity_id)()
+
+    def _schedule_button_release(self, entity_id: str | None) -> None:
+        """Schedule turning off a momentary button entity after 1 second."""
+        if not entity_id:
+            return
+        self._cancel_button_timer(entity_id)
+
+        @callback
+        def _release_callback(_now: Any) -> None:
+            self._button_timers.pop(entity_id, None)
+            self.hass.async_create_task(
+                self._async_call_entity_service(entity_id, "turn_off")
+            )
+
+        self._button_timers[entity_id] = async_call_later(
+            self.hass, 1.0, _release_callback
+        )
+
+    async def _async_handle_command(self, command: str, *args: Any) -> None:
         """Handle cover commands."""
+        cmd = command
         if command == SERVICE_CLOSE_COVER:
             cmd = "DOWN"
-            self._state = False
             if self._cover_entity_id is not None:
                 await self.hass.services.async_call(
                     "cover",
@@ -894,24 +886,23 @@ class CoverTimeBased(CoverEntity, RestoreEntity):
                     False,
                 )
             else:
-                # Turn off open entity first
-                await self._async_call_entity_service(self._open_switch_entity_id, "turn_off")
-                
-                # Turn on close entity
-                await self._async_call_entity_service(self._close_switch_entity_id, "turn_on")
-                
-                # Turn off stop entity if exists
+                self._cancel_button_timer(self._open_switch_entity_id)
+                self._cancel_button_timer(self._stop_switch_entity_id)
+                await self._async_call_entity_service(
+                    self._open_switch_entity_id, "turn_off"
+                )
+                await self._async_call_entity_service(
+                    self._close_switch_entity_id, "turn_on"
+                )
                 if self._stop_switch_entity_id is not None:
-                    await self._async_call_entity_service(self._stop_switch_entity_id, "turn_off")
-
+                    await self._async_call_entity_service(
+                        self._stop_switch_entity_id, "turn_off"
+                    )
                 if self._is_button:
-                    # The close_switch_entity_id should be turned off one second after being turned on
-                    await sleep(1)
-                    await self._async_call_entity_service(self._close_switch_entity_id, "turn_off")
+                    self._schedule_button_release(self._close_switch_entity_id)
 
         elif command == SERVICE_OPEN_COVER:
             cmd = "UP"
-            self._state = True
             if self._cover_entity_id is not None:
                 await self.hass.services.async_call(
                     "cover",
@@ -920,24 +911,23 @@ class CoverTimeBased(CoverEntity, RestoreEntity):
                     False,
                 )
             else:
-                # Turn off close entity first
-                await self._async_call_entity_service(self._close_switch_entity_id, "turn_off")
-                
-                # Turn on open entity
-                await self._async_call_entity_service(self._open_switch_entity_id, "turn_on")
-                
-                # Turn off stop entity if exists
+                self._cancel_button_timer(self._close_switch_entity_id)
+                self._cancel_button_timer(self._stop_switch_entity_id)
+                await self._async_call_entity_service(
+                    self._close_switch_entity_id, "turn_off"
+                )
+                await self._async_call_entity_service(
+                    self._open_switch_entity_id, "turn_on"
+                )
                 if self._stop_switch_entity_id is not None:
-                    await self._async_call_entity_service(self._stop_switch_entity_id, "turn_off")
-                
+                    await self._async_call_entity_service(
+                        self._stop_switch_entity_id, "turn_off"
+                    )
                 if self._is_button:
-                    # The open_switch_entity_id should be turned off one second after being turned on
-                    await sleep(1)
-                    await self._async_call_entity_service(self._open_switch_entity_id, "turn_off")
+                    self._schedule_button_release(self._open_switch_entity_id)
 
         elif command == SERVICE_STOP_COVER:
             cmd = "STOP"
-            self._state = True
             if self._cover_entity_id is not None:
                 await self.hass.services.async_call(
                     "cover",
@@ -946,39 +936,49 @@ class CoverTimeBased(CoverEntity, RestoreEntity):
                     False,
                 )
             else:
-                # Turn off close and open entities
-                await self._async_call_entity_service(self._close_switch_entity_id, "turn_off")
-                await self._async_call_entity_service(self._open_switch_entity_id, "turn_off")
-                
-                # Turn on stop entity if exists
+                self._cancel_button_timer(self._close_switch_entity_id)
+                self._cancel_button_timer(self._open_switch_entity_id)
+                await self._async_call_entity_service(
+                    self._close_switch_entity_id, "turn_off"
+                )
+                await self._async_call_entity_service(
+                    self._open_switch_entity_id, "turn_off"
+                )
                 if self._stop_switch_entity_id is not None:
-                    await self._async_call_entity_service(self._stop_switch_entity_id, "turn_on")
-
+                    await self._async_call_entity_service(
+                        self._stop_switch_entity_id, "turn_on"
+                    )
                     if self._is_button:
-                        # The stop_switch_entity_id should be turned off one second after being turned on
-                        await sleep(1)
-                        await self._async_call_entity_service(self._stop_switch_entity_id, "turn_off")
+                        self._schedule_button_release(self._stop_switch_entity_id)
 
         _LOGGER.debug("_async_handle_command :: %s", cmd)
-
-        # Update state of entity
         self.async_write_ha_state()
-    
-    async def _async_call_entity_service(self, entity_id: str, action: str):
+
+    async def _async_call_entity_service(
+        self, entity_id: str | None, action: str
+    ) -> None:
         """Call appropriate service based on entity type."""
         if not entity_id:
             return
-        
-        domain = entity_id.split('.')[0]
-        
+
+        domain = entity_id.split(".", maxsplit=1)[0]
+
         if domain == "script":
             if action == "turn_on":
-                await self.hass.services.async_call("script", "turn_on", {"entity_id": entity_id}, False)
-            # Scripts don't have turn_off, so we ignore turn_off calls
+                await self.hass.services.async_call(
+                    "script", "turn_on", {"entity_id": entity_id}, False
+                )
         elif domain == "automation":
             if action == "turn_on":
-                await self.hass.services.async_call("automation", "trigger", {"entity_id": entity_id}, False)
-            # Automations don't have turn_off in this context, so we ignore turn_off calls
+                await self.hass.services.async_call(
+                    "automation", "trigger", {"entity_id": entity_id}, False
+                )
+        elif domain == "button":
+            if action == "turn_on":
+                await self.hass.services.async_call(
+                    "button", "press", {"entity_id": entity_id}, False
+                )
         else:
-            # For switches, input_boolean, and other entities that support turn_on/turn_off
-            await self.hass.services.async_call("homeassistant", action, {"entity_id": entity_id}, False)
+            await self.hass.services.async_call(
+                "homeassistant", action, {"entity_id": entity_id}, False
+            )
